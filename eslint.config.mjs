@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Standalone TCP service with its own tsconfig; not part of the Next app.
+    "tracker-tcp/**",
   ]),
 ]);
 

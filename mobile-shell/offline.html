@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Vehicle Tracker — Offline</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 24px;
+        box-sizing: border-box;
+        background: #0f172a;
+        color: #e2e8f0;
+        font-family: system-ui, sans-serif;
+        text-align: center;
+      }
+      h1 { font-size: 1.25rem; margin: 0; }
+      p { margin: 0; color: #94a3b8; }
+      button {
+        margin-top: 8px;
+        padding: 10px 20px;
+        border: 0;
+        border-radius: 8px;
+        background: #e2e8f0;
+        color: #0f172a;
+        font-size: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>You're offline</h1>
+    <p>Vehicle Tracker needs an internet connection to load live data.</p>
+    <button onclick="history.length > 1 ? history.back() : location.reload()">Try again</button>
+  </body>
+</html>

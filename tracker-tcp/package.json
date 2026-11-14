@@ -1,0 +1,23 @@
+{
+  "name": "tracker-tcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone TCP ingestion service for GT06-family GPS trackers (Concox / C32). Forwards ignition-on events to the Next.js backend.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node --env-file-if-exists=.env dist/src/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "simulate": "tsx --env-file-if-exists=.env scripts/simulate-ignition.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.6.0"
+  }
+}

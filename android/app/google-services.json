@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "445320538195",
+    "project_id": "vehicle-tracker-afb74",
+    "storage_bucket": "vehicle-tracker-afb74.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:445320538195:android:11ec19ffe1f0f33b6dbea6",
+        "android_client_info": {
+          "package_name": "com.vechicle_tracke"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDmTTfSp-CAaGhgMi8GQfC0Wz4CmWcX1kk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
