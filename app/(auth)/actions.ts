@@ -1,40 +1,15 @@
 "use server";
 
 import { AuthError } from "next-auth";
-import bcrypt from "bcryptjs";
 
 import { signIn, signOut } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { registerAccount } from "@/lib/accounts";
 import { loginSchema, registerSchema } from "@/lib/validations/auth";
 
 export type FormState = {
   error?: string;
   fieldErrors?: Record<string, string[] | undefined>;
 };
-
-function slugify(name: string) {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
-}
-
-async function uniqueSlug(name: string) {
-  const base = slugify(name) || "org";
-  let candidate = base;
-
-  for (let suffix = 2; suffix < 100; suffix++) {
-    const taken = await prisma.organization.findUnique({
-      where: { slug: candidate },
-      select: { id: true },
-    });
-    if (!taken) return candidate;
-    candidate = `${base}-${suffix}`;
-  }
-
-  return `${base}-${Date.now()}`;
-}
 
 function safeCallbackUrl(value: FormDataEntryValue | null) {
   if (typeof value !== "string") return "/dashboard";
@@ -109,29 +84,12 @@ export async function register(
 
   const { organizationName, name, email, password } = parsed.data;
 
-  const existing = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true },
-  });
-
-  if (existing) {
+  const created = await registerAccount({ organizationName, name, email, password });
+  if (created === "email_taken") {
     return {
       fieldErrors: { email: ["An account with this email already exists."] },
     };
   }
-
-  const passwordHash = await bcrypt.hash(password, 12);
-  const slug = await uniqueSlug(organizationName);
-
-  await prisma.organization.create({
-    data: {
-      name: organizationName,
-      slug,
-      users: {
-        create: { email, name, passwordHash, role: "OWNER" },
-      },
-    },
-  });
 
   try {
     await signIn("credentials", {

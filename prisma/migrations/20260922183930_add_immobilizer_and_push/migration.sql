@@ -22,7 +22,7 @@ CREATE TABLE "push_subscriptions" (
     "p256dh" TEXT NOT NULL,
     "auth" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
+7
     CONSTRAINT "push_subscriptions_pkey" PRIMARY KEY ("id")
 );
 

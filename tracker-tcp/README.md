@@ -8,6 +8,12 @@ and when a vehicle's ignition turns **on** it POSTs to the Next.js app:
 C32 ──TCP/GT06──▶ tracker-tcp ──HTTPS POST /api/tracker/alert──▶ Next.js ──FCM──▶ phone
 ```
 
+It also carries commands the other way, so the app can turn the ignition off/on:
+
+```
+phone ──POST /api/vehicles/:id/ignition──▶ Next.js ──POST /commands──▶ tracker-tcp ──GT06 0x80──▶ C32 relay
+```
+
 This is a separate process on purpose. Vercel and other serverless hosts can't
 accept raw TCP or keep sockets open, so this service needs to run on a VPS, a
 container host, or any machine with a public IP and an open TCP port.
@@ -20,6 +26,8 @@ container host, or any machine with a public IP and an open TCP port.
 | `0x13` / `0x23` | Heartbeat / status | ACC bit, keep-alive (ACKed) |
 | `0x12` / `0x22` | GPS + LBS location | Position; ACC byte when present |
 | `0x16` / `0x26` | Alarm | Position, status ACC bit, Concox `0xFE` ACC-ON / `0xFF` ACC-OFF |
+| `0x80` (sent) | Online command | Engine cut / restore (`Relay,1#` / `Relay,0#`) |
+| `0x15` / `0x21` | Command reply | Device's text answer, matched to the command by server flag |
 
 Other protocols are framed, CRC-checked and logged at debug level.
 
@@ -41,6 +49,40 @@ Other protocols are framed, CRC-checked and logged at debug level.
 one yet. Failed deliveries are retried with exponential backoff for about 4
 minutes on network errors, 5xx, 408 or 429. 4xx responses aren't retried.
 
+## Remote ignition (command API)
+
+A second, HTTP port (`TRACKER_HTTP_PORT`, default `$PORT` or 8091) serves the
+API the Next.js backend calls. Everything except `/health` needs
+`x-api-key: $TRACKER_API_KEY`.
+
+| Route | Purpose |
+|---|---|
+| `GET /health` | Liveness |
+| `GET /devices/:imei` | `online`, `acc`, `relayCut`, `lastFix`, `commandPending` |
+| `POST /commands` | `{ "imei": "...", "action": "engine_off" \| "engine_on" }` |
+
+`POST /commands` writes a 0x80 frame to the device's open socket and waits up
+to `TRACKER_COMMAND_TIMEOUT_MS` for its reply:
+
+| Status | Meaning |
+|---|---|
+| 200 | Device confirmed: `{ ok, action, reply: "Cut off the fuel supply: Success!" }` |
+| 409 `device_offline` | Tracker isn't connected right now |
+| 409 `busy` | A command for this device is still waiting on its reply |
+| 409 `vehicle_moving` | Engine cut refused: last fix is above `TRACKER_MAX_CUT_SPEED_KMH` |
+| 422 `device_rejected` | Device answered with a refusal (wrong password, speed limit, ...) |
+| 504 `no_reply` | Sent, but no confirmation in time; it may still have run |
+
+What "engine off" does physically depends on the wiring: the tracker energizes
+its cut relay. That can stop a running engine or only prevent the next start,
+depending on which circuit the relay is wired into. Trackers can't crank an
+engine, so "engine on" releases the relay and the car can then be started with the key.
+Many Concox firmwares also delay or refuse a cut above ~20 km/h; the speed
+guard here is an extra layer on top of that, not a replacement.
+
+Test without hardware: `npm run simulate -- --imei <imei> --stay` keeps a fake
+device online that answers engine commands.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. Only two variables are required:
@@ -56,6 +98,12 @@ Copy `.env.example` to `.env`. Only two variables are required:
 | `TRACKER_MAX_CONNECTIONS` | `5000` | |
 | `TRACKER_ALLOWED_IMEIS` | (empty) | Comma-separated allowlist; empty = any |
 | `LOG_LEVEL` | `info` | `debug` adds full packet hex (contains IMEI) |
+| `TRACKER_HTTP_PORT` | `$PORT` or `8091` | Command API port; must differ from the TCP port |
+| `TRACKER_CMD_ENGINE_OFF` | `Relay,1#` | Older GT06: `DYD,000000#` |
+| `TRACKER_CMD_ENGINE_ON` | `Relay,0#` | Older GT06: `HFYD,000000#` |
+| `TRACKER_CMD_LANGUAGE` | `false` | Append the 2-byte language field to commands |
+| `TRACKER_COMMAND_TIMEOUT_MS` | `20000` | Wait for the device's reply |
+| `TRACKER_MAX_CUT_SPEED_KMH` | `20` | `0` disables the moving-vehicle guard |
 
 ## Development
 
@@ -133,7 +181,7 @@ pm2 save && pm2 startup
 ```bash
 docker build -t tracker-tcp .
 docker run -d --name tracker-tcp --restart unless-stopped \
-  -p 8090:8090 --env-file .env tracker-tcp
+  -p 8090:8090 -p 8091:8091 --env-file .env tracker-tcp
 ```
 
 ## Operational notes

@@ -9,6 +9,8 @@
  *   npm run simulate -- --imei 862095050123456
  *   npm run simulate -- --imei 862095050123456 --host 1.2.3.4 --port 8090 --lat 24.86 --lng 67.0
  *   npm run simulate -- --imei 862095050123456 --mode alarm   (send Concox 0xFE ACC-ON alarm)
+ *   npm run simulate -- --imei 862095050123456 --stay         (stay online and answer
+ *                                                               engine on/off commands)
  *
  * The IMEI must belong to a Device paired with a Vehicle in the database for
  * the backend to accept the alert.
@@ -19,10 +21,12 @@ import { parseArgs } from "node:util";
 import {
   ALARM,
   encodeAlarm,
+  encodeCommandReply,
   encodeHeartbeat,
   encodeLocation,
   encodeLogin,
   extractFrames,
+  PROTO,
 } from "../src/gt06/codec.js";
 
 const { values } = parseArgs({
@@ -33,6 +37,7 @@ const { values } = parseArgs({
     lat: { type: "string", default: "24.8607" },
     lng: { type: "string", default: "67.0011" },
     mode: { type: "string", default: "location" }, // location | alarm
+    stay: { type: "boolean", default: false },
   },
 });
 
@@ -69,6 +74,19 @@ async function run(): Promise<void> {
     buf = r.rest;
     // An ACK is 78 78 05 PROTO SERIAL(2) CRC(2) 0D 0A.
     for (const f of r.frames) {
+      if (f[3] === PROTO.COMMAND) {
+        // 78 78 LEN 80 CMDLEN FLAG(4) TEXT ...
+        const flag = f.readUInt32BE(5);
+        const command = f.subarray(9, 9 + f[4]! - 4).toString("ascii");
+        const reply = /^relay,1#$|^dyd/i.test(command)
+          ? "Cut off the fuel supply: Success!"
+          : /^relay,0#$|^hfyd/i.test(command)
+            ? "Restore fuel supply: Success!"
+            : "Unknown command";
+        console.log(`  <- COMMAND "${command}" (flag ${flag}) -> replying "${reply}"`);
+        socket.write(encodeCommandReply(reply, flag, serial++));
+        continue;
+      }
       console.log(`  <- ack protocol 0x${f[3]!.toString(16).padStart(2, "0")} serial ${f.readUInt16BE(4)}`);
     }
   });
@@ -92,6 +110,16 @@ async function run(): Promise<void> {
     await send("location ACC=ON", encodeLocation({ ...fix(), speed: 3 }, true, serial++));
   }
   await send("heartbeat ACC=on", encodeHeartbeat(true, serial++));
+
+  if (values.stay) {
+    console.log("staying online; send engine on/off from the app. Ctrl+C to quit.");
+    setInterval(() => socket.write(encodeHeartbeat(true, serial++)), 30_000);
+    socket.on("close", () => {
+      console.log("server closed the connection");
+      process.exit(0);
+    });
+    return;
+  }
 
   socket.end();
   console.log("done - check the tracker-tcp logs for 'IGNITION ON detected' / 'alert delivered'");

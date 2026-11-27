@@ -131,6 +131,10 @@ model User {
   twoFactorEnabled Boolean @default(false)
   twoFactorSecret  String?
 
+  // Expo push token ("ExponentPushToken[...]") from the mobile app. Separate
+  // from PushSubscription, which holds browser Web Push endpoints.
+  pushToken String?
+
   orgId String
   org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
@@ -228,6 +232,9 @@ model Vehicle {
   immobilizerLocked Boolean   @default(false)
   // Set when the device last reported ignition on, cleared when it reports off.
   lastIgnitionAt    DateTime?
+  // Owner-controlled: when false, ignition-on events are still recorded as
+  // alerts but no push is sent to the mobile app.
+  theftAlertEnabled Boolean   @default(true)
 
   driverId String?
   driver   Driver? @relation(fields: [driverId], references: [id], onDelete: SetNull)

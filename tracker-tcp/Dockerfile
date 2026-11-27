@@ -18,7 +18,8 @@ COPY package.json ./
 COPY --from=build /app/dist ./dist
 
 USER node
-EXPOSE 8090
+# 8090 = GT06 trackers (TCP), 8091 = command API for the Next.js backend (HTTP)
+EXPOSE 8090 8091
 
 # `node` as PID 1 receives SIGTERM directly, so graceful shutdown runs on
 # `docker stop`. Config comes from the environment (docker run -e / --env-file).

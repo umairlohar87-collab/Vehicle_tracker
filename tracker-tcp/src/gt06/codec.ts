@@ -23,6 +23,9 @@ export const PROTO = {
   LOCATION_2: 0x22, // GPS + LBS + ACC byte (GT06N / Concox)
   HEARTBEAT_2: 0x23, // status with 2-byte voltage (GT06N / Concox)
   ALARM_2: 0x26, // alarm variant (GT06N / Concox)
+  COMMAND: 0x80, // server -> device online command (e.g. "Relay,1#")
+  COMMAND_REPLY: 0x15, // device -> server text reply to a 0x80 (classic GT06)
+  COMMAND_REPLY_2: 0x21, // device -> server text reply (GT06N / Concox)
 } as const;
 
 /** Alarm codes from the alarm/language word. 0xFE/0xFF are Concox ACC events. */
@@ -89,6 +92,15 @@ export type Gt06Packet =
       fix: GpsFix;
       status: TerminalStatus | null;
       alarm: number;
+    }
+  | {
+      type: "command_reply";
+      protocol: number;
+      serial: number;
+      /** Echo of the server flag we put in the 0x80 command (0 on some firmwares). */
+      serverFlag: number;
+      /** The device's answer, e.g. "Cut off the fuel supply: Success!". */
+      text: string;
     }
   | { type: "unknown"; protocol: number; serial: number; contentLength: number };
 
@@ -335,9 +347,39 @@ export function decodeFrame(frame: Buffer): Gt06Packet {
       return { type: "alarm", protocol, serial, fix, status, alarm };
     }
 
+    case PROTO.COMMAND_REPLY: {
+      // LEN(1) = server flag (4) + text; some firmwares append a 2-byte language.
+      need(content, 5, "command reply");
+      const len = content[0]!;
+      const serverFlag = content.readUInt32BE(1);
+      const textEnd = Math.min(content.length, 1 + Math.max(len, 4));
+      const text = content.subarray(5, textEnd).toString("ascii");
+      return { type: "command_reply", protocol, serial, serverFlag, text: cleanText(text) };
+    }
+
+    case PROTO.COMMAND_REPLY_2: {
+      // server flag (4) + encoding (1: 0x01 ASCII, 0x02 UTF-16BE) + text.
+      need(content, 5, "command reply");
+      const serverFlag = content.readUInt32BE(0);
+      const body = content.subarray(5);
+      const text = content[4] === 0x02 ? decodeUtf16be(body) : body.toString("ascii");
+      return { type: "command_reply", protocol, serial, serverFlag, text: cleanText(text) };
+    }
+
     default:
       return { type: "unknown", protocol, serial, contentLength: content.length };
   }
+}
+
+function decodeUtf16be(buf: Buffer): string {
+  const swapped = Buffer.from(buf.subarray(0, buf.length - (buf.length % 2)));
+  swapped.swap16();
+  return swapped.toString("utf16le");
+}
+
+/** Replaces NUL padding and control characters some firmwares leave in replies. */
+function cleanText(text: string): string {
+  return text.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
 }
 
 /** Protocols the server must acknowledge, or the device keeps resending / reconnects. */
@@ -368,6 +410,39 @@ export function encodeFrame(protocol: number, content: Uint8Array, serial: numbe
   frame[frame.length - 2] = STOP_0;
   frame[frame.length - 1] = STOP_1;
   return frame;
+}
+
+/**
+ * 0x80 online command: LEN(1) SERVER_FLAG(4) COMMAND(ascii) [LANGUAGE(2)].
+ * LEN counts the server flag plus the command text. The device answers with a
+ * 0x15 / 0x21 frame carrying the same server flag, which is how a reply is
+ * matched to the command that caused it.
+ */
+export function encodeCommand(
+  command: string,
+  serverFlag: number,
+  serial: number,
+  withLanguage = false,
+): Buffer {
+  if (!/^[\x20-\x7e]+$/.test(command)) throw new RangeError("command must be printable ASCII");
+  const text = Buffer.from(command, "ascii");
+  const content = Buffer.alloc(1 + 4 + text.length + (withLanguage ? 2 : 0));
+  content[0] = 4 + text.length;
+  content.writeUInt32BE(serverFlag >>> 0, 1);
+  text.copy(content, 5);
+  if (withLanguage) content.writeUInt16BE(0x0002, 5 + text.length); // English
+  return encodeFrame(PROTO.COMMAND, content, serial);
+}
+
+/** Device-side 0x15 reply, for the simulator and tests. */
+export function encodeCommandReply(text: string, serverFlag: number, serial: number): Buffer {
+  const body = Buffer.from(text, "ascii");
+  const content = Buffer.alloc(1 + 4 + body.length + 2);
+  content[0] = 4 + body.length;
+  content.writeUInt32BE(serverFlag >>> 0, 1);
+  body.copy(content, 5);
+  content.writeUInt16BE(0x0002, 5 + body.length);
+  return encodeFrame(PROTO.COMMAND_REPLY, content, serial);
 }
 
 /** Standard server reply: empty content echoing the protocol and serial. */

@@ -23,6 +23,21 @@ export interface Config {
   /** Optional IMEI allowlist; empty means accept any IMEI. */
   allowedImeis: ReadonlySet<string>;
   logLevel: LogLevel;
+  /** HTTP port for the command API the Next.js backend calls. */
+  httpPort: number;
+  /** How long to wait for the device to answer a command. */
+  commandTimeoutMs: number;
+  /**
+   * Refuse an engine cut while the last fix (younger than 2 min) shows the
+   * vehicle above this speed. 0 disables the guard.
+   */
+  maxCutSpeedKmh: number;
+  /** GT06 text command that energizes the cut relay (engine off). */
+  engineOffCommand: string;
+  /** GT06 text command that releases the cut relay (engine on). */
+  engineOnCommand: string;
+  /** Append the 2-byte language field to 0x80 commands (some firmwares need it). */
+  commandLanguage: boolean;
 }
 
 const ALERT_PATH = "/api/tracker/alert";
@@ -84,8 +99,18 @@ export function loadConfig(): Config {
     }
   }
 
+  const port = intFromEnv("TRACKER_TCP_PORT", 8090, 1, 65535);
+  // Railway/Render/Heroku route their HTTP domain to $PORT, so honour it.
+  const httpPort = intFromEnv("TRACKER_HTTP_PORT", Number(process.env.PORT) || 8091, 1, 65535);
+  if (httpPort === port) {
+    throw new Error(`TRACKER_HTTP_PORT (${httpPort}) must differ from TRACKER_TCP_PORT`);
+  }
+
+  const engineOffCommand = commandFromEnv("TRACKER_CMD_ENGINE_OFF", "Relay,1#");
+  const engineOnCommand = commandFromEnv("TRACKER_CMD_ENGINE_ON", "Relay,0#");
+
   return {
-    port: intFromEnv("TRACKER_TCP_PORT", 8090, 1, 65535),
+    port,
     host: process.env.TRACKER_TCP_HOST?.trim() || "0.0.0.0",
     alertUrl: resolveAlertUrl(requiredEnv("NEXTJS_ALERT_URL")),
     apiKey,
@@ -95,5 +120,21 @@ export function loadConfig(): Config {
     maxConnections: intFromEnv("TRACKER_MAX_CONNECTIONS", 5000, 1, 100_000),
     allowedImeis: new Set(allowed),
     logLevel: logLevel as LogLevel,
+    httpPort,
+    commandTimeoutMs: intFromEnv("TRACKER_COMMAND_TIMEOUT_MS", 20_000, 1000, 120_000),
+    maxCutSpeedKmh: intFromEnv("TRACKER_MAX_CUT_SPEED_KMH", 20, 0, 300),
+    engineOffCommand,
+    engineOnCommand,
+    commandLanguage: ["1", "true", "yes"].includes(
+      (process.env.TRACKER_CMD_LANGUAGE ?? "").trim().toLowerCase(),
+    ),
   };
+}
+
+function commandFromEnv(name: string, fallback: string): string {
+  const value = process.env[name]?.trim() || fallback;
+  if (!/^[\x20-\x7e]{1,200}$/.test(value)) {
+    throw new Error(`${name} must be 1-200 printable ASCII characters`);
+  }
+  return value;
 }

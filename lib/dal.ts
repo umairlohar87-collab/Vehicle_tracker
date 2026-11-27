@@ -1,9 +1,11 @@
 import "server-only";
 
 import { cache } from "react";
+import { headers } from "next/headers";
 import { forbidden, redirect } from "next/navigation";
 
 import { auth } from "@/auth";
+import { verifyMobileToken } from "@/lib/mobile-token";
 import { prisma } from "@/lib/prisma";
 import { hasPermission, type Permission } from "@/lib/rbac";
 import type { Role } from "@/lib/generated/prisma/enums";
@@ -22,21 +24,49 @@ export type SessionContext = {
  * on one page costs one session read.
  */
 export const verifySession = cache(async (): Promise<SessionContext> => {
-  const session = await auth();
-
-  if (!session?.user?.id) {
-    redirect("/login");
-  }
-
-  return {
-    userId: session.user.id,
-    orgId: session.user.orgId,
-    role: session.user.role,
-  };
+  const session = await resolveSession();
+  if (!session) redirect("/login");
+  return session;
 });
 
 /** Like `verifySession`, but returns null instead of redirecting. */
 export const optionalSession = cache(async (): Promise<SessionContext | null> => {
+  return resolveSession();
+});
+
+/**
+ * The mobile app's identity, from `Authorization: Bearer <token>`.
+ *
+ * Returns undefined when no bearer header was sent at all, and null when one
+ * was sent but is invalid or its user no longer exists. Role and orgId come
+ * from the database, not the token, so they are always current.
+ */
+export const getBearerSession = cache(
+  async (): Promise<SessionContext | null | undefined> => {
+    const header = (await headers()).get("authorization");
+    if (!header?.toLowerCase().startsWith("bearer ")) return undefined;
+
+    const userId = verifyMobileToken(header.slice(7).trim());
+    if (!userId) return null;
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, orgId: true, role: true },
+    });
+    if (!user) return null;
+
+    return { userId: user.id, orgId: user.orgId, role: user.role };
+  },
+);
+
+/**
+ * A bearer token, when present, is the only identity considered: a request
+ * that carries one never falls back to a cookie session, so the two can't mix.
+ */
+async function resolveSession(): Promise<SessionContext | null> {
+  const bearer = await getBearerSession();
+  if (bearer !== undefined) return bearer;
+
   const session = await auth();
   if (!session?.user?.id) return null;
 
@@ -45,7 +75,7 @@ export const optionalSession = cache(async (): Promise<SessionContext | null> =>
     orgId: session.user.orgId,
     role: session.user.role,
   };
-});
+}
 
 /** Verifies the session and that the caller holds `permission`. */
 export async function requirePermission(

@@ -7,10 +7,13 @@ import {
   decodeFrame,
   encodeAck,
   encodeAlarm,
+  encodeCommand,
+  encodeCommandReply,
   encodeHeartbeat,
   encodeLocation,
   encodeLogin,
   extractFrames,
+  PROTO,
 } from "../src/gt06/codec.js";
 import { DeviceRegistry } from "../src/registry.js";
 
@@ -96,6 +99,57 @@ describe("round trips", () => {
     const p = decodeFrame(extractFrames(encodeLogin("862095050123456", 1)).frames[0]!);
     assert.ok(p.type === "login");
     assert.equal(p.imei, "862095050123456");
+  });
+});
+
+describe("commands", () => {
+  it("encodes a 0x80 command with LEN, server flag and ASCII text", () => {
+    const frame = encodeCommand("Relay,1#", 0x01020304, 7);
+    const { frames } = extractFrames(frame);
+    assert.equal(frames.length, 1, "valid frame with correct CRC");
+    assert.equal(frame[3], PROTO.COMMAND);
+    assert.equal(frame[4], 4 + "Relay,1#".length);
+    assert.equal(frame.readUInt32BE(5), 0x01020304);
+    assert.equal(frame.subarray(9, 17).toString("ascii"), "Relay,1#");
+    assert.equal(frame.readUInt16BE(17), 7, "serial follows the text");
+  });
+
+  it("appends the language word when asked", () => {
+    const frame = encodeCommand("Relay,0#", 1, 1, true);
+    assert.equal(frame.readUInt16BE(17), 0x0002);
+  });
+
+  it("rejects non-printable commands", () => {
+    assert.throws(() => encodeCommand("Relay\n", 1, 1), RangeError);
+  });
+
+  it("decodes a 0x15 reply (server flag + text, language stripped)", () => {
+    const p = decodeFrame(encodeCommandReply("Cut off the fuel supply: Success!", 0xabcdef, 9));
+    assert.ok(p.type === "command_reply");
+    assert.equal(p.serverFlag, 0xabcdef);
+    assert.equal(p.text, "Cut off the fuel supply: Success!");
+  });
+
+  it("decodes a 0x21 reply in a long 0x7979 frame", () => {
+    const text = Buffer.from("Restore fuel supply: Success!", "ascii");
+    const content = Buffer.concat([Buffer.from([0, 0, 0, 5, 0x01]), text]);
+    const len = 1 + content.length + 2 + 2;
+    const frame = Buffer.alloc(4 + len + 2);
+    frame.writeUInt16BE(0x7979, 0);
+    frame.writeUInt16BE(len, 2);
+    frame[4] = PROTO.COMMAND_REPLY_2;
+    content.copy(frame, 5);
+    frame.writeUInt16BE(3, 5 + content.length);
+    frame.writeUInt16BE(crc16x25(frame, 2, frame.length - 4), frame.length - 4);
+    frame[frame.length - 2] = 0x0d;
+    frame[frame.length - 1] = 0x0a;
+
+    const { frames } = extractFrames(frame);
+    assert.equal(frames.length, 1);
+    const p = decodeFrame(frames[0]!);
+    assert.ok(p.type === "command_reply");
+    assert.equal(p.serverFlag, 5);
+    assert.equal(p.text, "Restore fuel supply: Success!");
   });
 });
 

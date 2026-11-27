@@ -65,6 +65,11 @@ export function hasPermission(role: Role, permission: Permission): boolean {
   return RANK[role] >= RANK[REQUIRED[permission]];
 }
 
+/** Every permission the role holds, for clients that shape their UI by role. */
+export function permissionsFor(role: Role): Permission[] {
+  return (Object.keys(REQUIRED) as Permission[]).filter((p) => hasPermission(role, p));
+}
+
 export function atLeast(role: Role, minimum: Role): boolean {
   return RANK[role] >= RANK[minimum];
 }

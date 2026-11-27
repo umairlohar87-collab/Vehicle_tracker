@@ -11,6 +11,8 @@ export interface LastFix {
   lat: number;
   lng: number;
   ts: Date;
+  /** km/h; used to refuse an engine cut while the vehicle is moving. */
+  speed: number;
 }
 
 export interface DeviceState {
@@ -23,6 +25,11 @@ export interface DeviceState {
   /** Last ACC value reported; null until the device tells us. */
   acc: boolean | null;
   lastFix: LastFix | null;
+  /**
+   * Oil/electricity cut relay state from the device's terminal-info byte
+   * (true = engine cut). Null until a status packet arrives.
+   */
+  relayCut: boolean | null;
   /** epoch ms of the last ignition alert sent, for debouncing. */
   lastIgnitionAlertAt: number;
 }
@@ -84,6 +91,7 @@ export class DeviceRegistry {
         lastSeenAt: now,
         acc: null,
         lastFix: null,
+        relayCut: null,
         lastIgnitionAlertAt: 0,
       });
     }
@@ -114,6 +122,11 @@ export class DeviceRegistry {
     // Ignore fixes older than what we have (devices replay buffered history).
     if (d.lastFix && fix.ts.getTime() < d.lastFix.ts.getTime()) return;
     d.lastFix = fix;
+  }
+
+  recordRelay(imei: string, cut: boolean): void {
+    const d = this.devices.get(imei);
+    if (d) d.relayCut = cut;
   }
 
   /**

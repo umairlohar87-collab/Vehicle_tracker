@@ -2,7 +2,9 @@
  * tracker-tcp: standalone TCP ingestion for GT06-family trackers (C32).
  *
  * Accepts device connections, decodes GT06 frames, keeps a per-IMEI registry
- * and POSTs ignition-on events to the Next.js backend. Runs as its own
+ * and POSTs ignition-on events to the Next.js backend. It also serves a small
+ * HTTP API (http-api.ts) through which the backend sends engine cut / restore
+ * commands to a connected device. Runs as its own
  * process; it must never be folded into a Next.js route (serverless platforms
  * cannot hold long-lived TCP sockets).
  */
@@ -10,6 +12,7 @@ import net from "node:net";
 import { pathToFileURL } from "node:url";
 
 import { AlertClient } from "./alert-client.js";
+import { CommandDispatcher, type CommandTarget } from "./commands.js";
 import { loadConfig, type Config } from "./config.js";
 import {
   ALARM,
@@ -19,6 +22,7 @@ import {
   requiresAck,
   type Gt06Packet,
 } from "./gt06/codec.js";
+import { createHttpApi } from "./http-api.js";
 import { errFields, isDebug, log, redactImei, setLogLevel } from "./logger.js";
 import { DeviceRegistry } from "./registry.js";
 
@@ -38,13 +42,31 @@ interface Connection {
   openedAt: number;
   buffer: Buffer;
   loginTimer: NodeJS.Timeout | null;
+  /** Serial for frames we originate (commands), per GT06 convention. */
+  serial: number;
 }
 
 export function startServer(config: Config) {
   const registry = new DeviceRegistry(config.ignitionDebounceMs);
   const alerts = new AlertClient(config.alertUrl, config.apiKey);
   const connections = new Map<number, Connection>();
+  const commands = new CommandDispatcher(config.commandTimeoutMs, config.commandLanguage);
   let nextId = 1;
+
+  /** The live socket serving an IMEI, wrapped for the command dispatcher. */
+  function commandTarget(imei: string): CommandTarget | null {
+    const id = registry.get(imei)?.connectionId;
+    const conn = id == null ? undefined : connections.get(id);
+    if (!conn || conn.imei !== imei || conn.socket.destroyed) return null;
+    return {
+      imei,
+      write: (frame) => {
+        if (isDebug()) log.debug("tx", { conn: conn.id, hex: frame.toString("hex") });
+        return conn.socket.write(frame);
+      },
+      nextSerial: () => (conn.serial = (conn.serial + 1) & 0xffff),
+    };
+  }
 
   // --- Packet handling -------------------------------------------------------
 
@@ -127,6 +149,7 @@ export function startServer(config: Config) {
     switch (packet.type) {
       case "heartbeat": {
         log.debug("heartbeat", { conn: conn.id, imei: redactImei(imei), acc: packet.status.acc });
+        registry.recordRelay(imei, packet.status.cutOff);
         if (registry.updateAcc(imei, { acc: packet.status.acc })) {
           emitIgnition(conn, imei, null);
         }
@@ -136,7 +159,7 @@ export function startServer(config: Config) {
       case "location": {
         const { fix } = packet;
         if (fix.valid) {
-          registry.recordFix(imei, { lat: fix.lat, lng: fix.lng, ts: fix.ts ?? new Date() });
+          registry.recordFix(imei, { lat: fix.lat, lng: fix.lng, ts: fix.ts ?? new Date(), speed: fix.speed });
         }
         log.debug("location", {
           conn: conn.id,
@@ -154,8 +177,9 @@ export function startServer(config: Config) {
       case "alarm": {
         const { fix, alarm } = packet;
         if (fix.valid) {
-          registry.recordFix(imei, { lat: fix.lat, lng: fix.lng, ts: fix.ts ?? new Date() });
+          registry.recordFix(imei, { lat: fix.lat, lng: fix.lng, ts: fix.ts ?? new Date(), speed: fix.speed });
         }
+        if (packet.status) registry.recordRelay(imei, packet.status.cutOff);
         log.info("alarm", { conn: conn.id, imei: redactImei(imei), alarm: hex(alarm) });
 
         // Concox explicit ACC events win over the status bit.
@@ -172,6 +196,10 @@ export function startServer(config: Config) {
         }
         break;
       }
+
+      case "command_reply":
+        commands.handleReply(imei, packet.serverFlag, packet.text);
+        break;
 
       case "unknown":
         log.debug("unhandled protocol", {
@@ -241,6 +269,7 @@ export function startServer(config: Config) {
       openedAt: Date.now(),
       buffer: Buffer.alloc(0),
       loginTimer: null,
+      serial: 0,
     };
     connections.set(id, conn);
     log.info("connection opened", { conn: id, remote, connections: connections.size });
@@ -278,6 +307,8 @@ export function startServer(config: Config) {
       if (conn.loginTimer) clearTimeout(conn.loginTimer);
       connections.delete(id);
       const wentOffline = conn.imei ? registry.disconnect(conn.imei, id) : false;
+      // A command waiting on this socket can't get its reply here any more.
+      if (wentOffline && conn.imei) commands.abandon(conn.imei);
       log.info("connection closed", {
         conn: id,
         remote,
@@ -308,6 +339,15 @@ export function startServer(config: Config) {
       heartbeatTimeoutMs: config.heartbeatTimeoutMs,
       allowlist: config.allowedImeis.size || "off",
     });
+  });
+
+  const httpServer = createHttpApi({ config, registry, commands, target: commandTarget });
+  httpServer.on("error", (err: NodeJS.ErrnoException) => {
+    log.error("http server error", errFields(err));
+    if (err.code === "EADDRINUSE" || err.code === "EACCES") process.exit(1);
+  });
+  httpServer.listen(config.httpPort, config.host, () => {
+    log.info("command API listening", { host: config.host, port: config.httpPort });
   });
 
   const pruneTimer = setInterval(() => {
@@ -346,6 +386,8 @@ export function startServer(config: Config) {
     // Stop accepting, then close device sockets. Devices reconnect on their
     // own once a new instance is listening.
     server.close();
+    httpServer.close();
+    commands.abandonAll();
     for (const conn of connections.values()) conn.socket.end();
     setTimeout(() => {
       for (const conn of connections.values()) conn.socket.destroy();
@@ -356,7 +398,7 @@ export function startServer(config: Config) {
     process.exit(0);
   }
 
-  return { server, registry, alerts, connections, shutdown };
+  return { server, httpServer, registry, alerts, commands, connections, shutdown };
 }
 
 function hex(n: number): string {
