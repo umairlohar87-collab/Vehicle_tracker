@@ -51,9 +51,11 @@ export const getBearerSession = cache(
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, orgId: true, role: true },
+      select: { id: true, orgId: true, role: true, approvalStatus: true },
     });
-    if (!user) return null;
+    // A token issued before the account was rejected (or moved back to
+    // pending) must stop working at once, not when it expires.
+    if (!user || user.approvalStatus !== "APPROVED") return null;
 
     return { userId: user.id, orgId: user.orgId, role: user.role };
   },
