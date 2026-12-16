@@ -159,7 +159,17 @@ export function startServer(config: Config) {
       case "location": {
         const { fix } = packet;
         if (fix.valid) {
-          registry.recordFix(imei, { lat: fix.lat, lng: fix.lng, ts: fix.ts ?? new Date(), speed: fix.speed });
+          const fixTs = fix.ts ?? new Date();
+          registry.recordFix(imei, { lat: fix.lat, lng: fix.lng, ts: fixTs, speed: fix.speed });
+          alerts.send({
+            imei,
+            event: "location",
+            lat: fix.lat,
+            lng: fix.lng,
+            speed: fix.speed,
+            ...(packet.acc !== null ? { ignition: packet.acc } : {}),
+            ts: fixTs.toISOString(),
+          });
         }
         log.debug("location", {
           conn: conn.id,

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { route } from "@/lib/api";
+import { haversineMeters } from "@/lib/geofence-eval";
 import { prisma } from "@/lib/prisma";
 import { findAccessibleVehicle } from "@/lib/vehicle-access";
 
@@ -52,6 +53,16 @@ export const POST = route("geofence:write", async ({ ctx, request, params }) => 
     );
   }
 
+  const initialInside =
+    vehicle.lastLocationLat !== null && vehicle.lastLocationLng !== null
+      ? haversineMeters(
+          vehicle.lastLocationLat,
+          vehicle.lastLocationLng,
+          parsed.data.lat,
+          parsed.data.lng,
+        ) <= parsed.data.radiusMeters
+      : null;
+
   const geofence = await prisma.geofence.create({
     data: {
       orgId: ctx.orgId,
@@ -62,6 +73,7 @@ export const POST = route("geofence:write", async ({ ctx, request, params }) => 
       centerLng: parsed.data.lng,
       radiusM: parsed.data.radiusMeters,
       active: parsed.data.active,
+      lastInside: initialInside,
       createdBy: ctx.userId,
     },
   });

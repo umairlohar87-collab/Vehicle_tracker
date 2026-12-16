@@ -10,9 +10,11 @@ import { errFields, log, redactImei } from "./logger.js";
 
 export interface IgnitionAlert {
   imei: string;
-  event: "ignition_on";
+  event: "ignition_on" | "location";
   lat: number | null;
   lng: number | null;
+  speed?: number;
+  ignition?: boolean;
   /** ISO-8601 */
   ts: string;
 }
