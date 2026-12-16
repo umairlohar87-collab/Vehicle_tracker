@@ -132,6 +132,79 @@ await check("6", "second login with same phone works and both tokens stay valid"
   expect(r1.status === 200 && r2.status === 200, `device1 ${r1.status} device2 ${r2.status}`);
 });
 
+// --- vehicles, logs, theft alert, ignition ---------------------------------
+
+await check("7", "add vehicle, visible after reload, theft-alert toggles and persists", async () => {
+  expect(A?.token, "needs user A");
+  const plate = `E2E-${rnd().slice(0, 4)}`;
+  const c = await api("POST", "/api/vehicles", {
+    token: A.token,
+    body: { make: "Toyota", model: "Corolla", year: 2020, plate, fuelType: "Petrol", odometer: 12000 },
+  });
+  expect(c.status === 201 || c.status === 200, `create ${c.status} ${JSON.stringify(c.json)}`);
+  vehicleA = c.json.vehicle?.id ?? c.json.id;
+  const list = await api("GET", "/api/vehicles", { token: A.token });
+  const arr = list.json?.vehicles ?? list.json;
+  expect(Array.isArray(arr) && arr.some((v) => v.id === vehicleA), "vehicle missing after reload");
+  for (const enabled of [true, false, true]) {
+    const t = await api("PATCH", `/api/vehicles/${vehicleA}/theft-alert`, { token: A.token, body: { enabled } });
+    expect(t.status === 200, `toggle ${t.status}`);
+    const g = await api("GET", `/api/vehicles/${vehicleA}/theft-alert`, { token: A.token });
+    expect(g.json?.theftAlertEnabled === enabled, `persisted ${g.json?.theftAlertEnabled} != ${enabled}`);
+  }
+});
+
+await check("8", "refueling, expense and reminder persist and list back", async () => {
+  expect(vehicleA, "needs vehicle");
+  const today = new Date().toISOString();
+  const rf = await api("POST", "/api/refuelings", { token: A.token, body: { vehicleId: vehicleA, date: today, liters: 30, pricePerLiter: 280, totalCost: 8400, odometer: 12350, station: "E2E" } });
+  const ex = await api("POST", "/api/expenses", { token: A.token, body: { vehicleId: vehicleA, date: today, category: "Service", amount: 4500, note: "E2E" } });
+  const rm = await api("POST", "/api/reminders", { token: A.token, body: { vehicleId: vehicleA, title: "E2E oil change", type: "Oil", dueOdometer: 15000 } });
+  expect([rf, ex, rm].every((r) => r.status === 201 || r.status === 200), `create ${rf.status}/${ex.status}/${rm.status} ${JSON.stringify(rf.json ?? ex.json ?? rm.json)}`);
+  for (const [p, key] of [["/api/refuelings", "refuelings"], ["/api/expenses", "expenses"], ["/api/reminders", "reminders"]]) {
+    const r = await api("GET", p, { token: A.token });
+    const arr = r.json?.[key] ?? r.json;
+    expect(Array.isArray(arr) && arr.some((x) => x.vehicleId === vehicleA), `${p} missing entry`);
+  }
+});
+
+async function alertKinds(token) {
+  const r = await api("GET", "/api/notifications", { token });
+  const arr = r.json?.notifications ?? r.json ?? [];
+  return arr.map((n) => n.type ?? n.kind ?? n.title ?? "").join(" | ");
+}
+
+await check("10", "simulate ignition creates an IGNITION alert", async () => {
+  expect(vehicleA, "needs vehicle");
+  const r = await api("POST", `/api/vehicles/${vehicleA}/simulate-ignition`, { token: A.token });
+  expect(r.status === 201, `simulate ${r.status} ${JSON.stringify(r.json)}`);
+  const kinds = await alertKinds(A.token);
+  expect(/IGNITION/i.test(kinds), `no ignition alert in feed: ${kinds}`);
+  return `fcm=${JSON.stringify(r.json.fcm)}`;
+});
+
+await check("11", "live location endpoint returns the latest fix", async () => {
+  expect(vehicleA, "needs vehicle");
+  const r = await api("GET", `/api/vehicles/${vehicleA}/location`, { token: A.token });
+  expect(r.status === 200, `location ${r.status}`);
+  return JSON.stringify(r.json).slice(0, 120);
+});
+
+await check("12", "fcm token is stored in users.fcmToken", async () => {
+  expect(A?.token, "needs user A");
+  const token = `e2e-fake-fcm-${rnd()}-${rnd()}`;
+  const r = await api("POST", "/api/users/fcm-token", { token: A.token, body: { token } });
+  expect(r.status === 200 || r.status === 201 || r.status === 204, `store ${r.status}`);
+  if (!process.env.DATABASE_URL) return { skipped: true, detail: "endpoint accepted token; DB column not read (no DATABASE_URL)" };
+  const require = createRequire(path.join(REPO_DIR, "package.json"));
+  const { Client } = require("pg");
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  const { rows } = await db.query('SELECT "fcmToken" FROM users WHERE id = $1', [A.id]);
+  await db.end();
+  expect(rows[0]?.fcmToken === token, "fcmToken column does not match");
+});
+
 console.log(`\nCreated test users: ${created.join(", ")}`);
 console.log(`Vehicle: ${vehicleA ?? "-"}`);
 const failed = results.filter((r) => r.status === "FAIL").length;
