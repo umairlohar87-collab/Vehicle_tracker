@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Check, Users, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, RefreshCw, Users, X } from "lucide-react";
 
 import { EmptyState } from "@/components/dashboard/page-header";
 import { StatusBadge } from "@/components/dashboard/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -51,13 +52,37 @@ export function AdminUsers({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Switching tabs quickly can leave an older request still in flight; only
+  // the newest one is allowed to write the list.
+  const requestId = useRef(0);
 
-  const load = useCallback(async (status: StatusFilter) => {
-    const res = await fetch(`/api/admin/users?status=${status}`, {
-      cache: "no-store",
-    });
-    const body = (await res.json()) as { users: AdminUser[] };
-    setUsers(body.users);
+  const load = useCallback(async (status: StatusFilter, quiet = false) => {
+    const id = ++requestId.current;
+    if (!quiet) setLoading(true);
+    setLoadError(null);
+
+    try {
+      const res = await fetch(`/api/admin/users?status=${status}`, {
+        cache: "no-store",
+      });
+      if (res.status === 401 || res.status === 403) {
+        throw new Error("Your session no longer has admin access. Sign in again.");
+      }
+      if (!res.ok) throw new Error(`The server answered ${res.status}.`);
+      const body = (await res.json()) as { users: AdminUser[] };
+      if (id === requestId.current) setUsers(body.users);
+    } catch (err) {
+      if (id !== requestId.current) return;
+      setLoadError(
+        err instanceof Error && !(err instanceof TypeError)
+          ? err.message
+          : "Could not reach the server.",
+      );
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -97,7 +122,7 @@ export function AdminUsers({ currentUserId }: { currentUserId: string }) {
         copy.delete(user.id);
         return copy;
       });
-      void load(filter);
+      void load(filter, true);
     }
   }
 
@@ -123,7 +148,19 @@ export function AdminUsers({ currentUserId }: { currentUserId: string }) {
       )}
 
       <Card className="py-0">
-        {users.length === 0 ? (
+        {loadError ? (
+          <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <p role="alert" className="text-sm text-destructive">
+              {loadError}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => load(filter)}>
+              <RefreshCw data-icon="inline-start" />
+              Retry
+            </Button>
+          </div>
+        ) : loading ? (
+          <UserRowsSkeleton />
+        ) : users.length === 0 ? (
           <EmptyState
             icon={Users}
             title={
@@ -197,6 +234,22 @@ export function AdminUsers({ currentUserId }: { currentUserId: string }) {
           </Table>
         )}
       </Card>
+    </div>
+  );
+}
+
+export function UserRowsSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div aria-busy="true" aria-label="Loading users" className="flex flex-col gap-3 p-4">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-4">
+          <Skeleton className="h-4 w-36" />
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-5 w-20 rounded-full" />
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="ml-auto h-6 w-36" />
+        </div>
+      ))}
     </div>
   );
 }
