@@ -245,6 +245,12 @@ model Vehicle {
   immobilizerLocked Boolean   @default(false)
   // Set when the device last reported ignition on, cleared when it reports off.
   lastIgnitionAt    DateTime?
+  // Latest GPS location reported by tracker-tcp or simulator.
+  lastLocationLat   Float?
+  lastLocationLng   Float?
+  lastLocationSpeed Float?
+  lastLocationAt    DateTime?
+  lastIgnition      Boolean?
   // Owner-controlled: when false, ignition-on events are still recorded as
   // alerts but no push is sent to the mobile app.
   theftAlertEnabled Boolean   @default(true)
