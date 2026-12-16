@@ -2,7 +2,7 @@ import { z } from "zod";
 import { route } from "@/lib/api";
 import { evaluateVehicleGeofences } from "@/lib/geofence-eval";
 import { prisma } from "@/lib/prisma";
-import { findAccessibleVehicle } from "@/lib/vehicle-access";
+import { findWritableVehicle } from "@/lib/vehicle-access";
 
 const schema = z.object({
   lat: z.number().min(-90).max(90),
@@ -16,7 +16,9 @@ export const POST = route("vehicle:read", async ({ ctx, request, params }) => {
     return Response.json({ error: "SIMULATE_DISABLED" }, { status: 403 });
   }
 
-  const vehicle = await findAccessibleVehicle(ctx, params.id);
+  // Simulating moves the vehicle and raises alerts (and theft pushes) on the
+  // owner's phone, so a viewer share must not be able to call it.
+  const vehicle = await findWritableVehicle(ctx, params.id);
   if (!vehicle) {
     return Response.json({ error: "VEHICLE_NOT_FOUND" }, { status: 404 });
   }

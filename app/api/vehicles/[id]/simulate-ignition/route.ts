@@ -2,14 +2,16 @@ import { route } from "@/lib/api";
 import { AlertKind, AlertSeverity, Role } from "@/lib/generated/prisma/enums";
 import { sendFcmPush } from "@/lib/fcm";
 import { prisma } from "@/lib/prisma";
-import { findAccessibleVehicle } from "@/lib/vehicle-access";
+import { findWritableVehicle } from "@/lib/vehicle-access";
 
 export const POST = route("vehicle:read", async ({ ctx, params }) => {
   if (process.env.NODE_ENV === "production" && process.env.ENABLE_SIMULATE !== "true") {
     return Response.json({ error: "SIMULATE_DISABLED" }, { status: 403 });
   }
 
-  const vehicle = await findAccessibleVehicle(ctx, params.id);
+  // Simulating moves the vehicle and raises alerts (and theft pushes) on the
+  // owner's phone, so a viewer share must not be able to call it.
+  const vehicle = await findWritableVehicle(ctx, params.id);
   if (!vehicle) {
     return Response.json({ error: "VEHICLE_NOT_FOUND" }, { status: 404 });
   }
