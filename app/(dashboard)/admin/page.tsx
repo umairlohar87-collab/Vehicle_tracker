@@ -26,7 +26,7 @@ export default async function AdminPage() {
         title="User approvals"
         description="Approve or reject accounts registered from the mobile app."
       />
-      <AdminUsers />
+      <AdminUsers currentUserId={session.userId} />
     </div>
   );
 }
