@@ -258,9 +258,12 @@ model Vehicle {
   driverId String?
   driver   Driver? @relation(fields: [driverId], references: [id], onDelete: SetNull)
 
+  ownerId String?
+
   device      Device?
   positions   Position[]
   trips       Trip[]
+  geofences   Geofence[]
   alerts      Alert[]
   maintenance MaintenanceRecord[]
 
@@ -398,8 +401,11 @@ model Geofence {
   orgId String
   org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
+  vehicleId String?
+  vehicle   Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
   name String
-  kind GeofenceKind
+  kind GeofenceKind @default(CIRCLE)
 
   centerLat Float?
   centerLng Float?
@@ -407,8 +413,9 @@ model Geofence {
 
   polygon Json?
 
-  color  String  @default("#3b82f6")
-  active Boolean @default(true)
+  color     String  @default("#2E5BFF")
+  active    Boolean @default(true)
+  createdBy String?
 
   alerts Alert[]
 
@@ -416,6 +423,7 @@ model Geofence {
   updatedAt DateTime @updatedAt
 
   @@index([orgId])
+  @@index([vehicleId])
   @@map("geofences")
 }
 
