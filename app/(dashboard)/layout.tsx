@@ -36,7 +36,7 @@ export default async function DashboardLayout({
           <div className="flex-1" />
           <UserMenu
             name={user.name}
-            email={user.email}
+            email={user.email ?? ""}
             image={user.image}
             role={user.role}
           />

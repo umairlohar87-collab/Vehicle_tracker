@@ -18,7 +18,7 @@ const DUMMY_HASH =
 
 export type VerifiedUser = {
   id: string;
-  email: string;
+  email: string | null;
   name: string | null;
   image: string | null;
   role: import("@/lib/generated/prisma/enums").Role;
