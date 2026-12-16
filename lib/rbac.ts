@@ -9,6 +9,7 @@ const RANK: Record<Role, number> = {
   OWNER: 50,
   ADMIN: 40,
   MANAGER: 30,
+  USER: 30,
   VIEWER: 20,
   DRIVER: 10,
 };
@@ -78,6 +79,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   OWNER: "Owner",
   ADMIN: "Admin",
   MANAGER: "Manager",
+  USER: "User",
   VIEWER: "Viewer",
   DRIVER: "Driver",
 };
