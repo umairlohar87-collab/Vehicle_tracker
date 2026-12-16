@@ -205,6 +205,74 @@ await check("12", "fcm token is stored in users.fcmToken", async () => {
   expect(rows[0]?.fcmToken === token, "fcmToken column does not match");
 });
 
+// --- geofence --------------------------------------------------------------
+
+await check("9", "geofence EXIT then ENTER alerts land in notifications", async () => {
+  expect(vehicleA, "needs vehicle");
+  const center = { lat: 24.8607, lng: 67.0011 };
+  const gf = await api("POST", `/api/vehicles/${vehicleA}/geofences`, { token: A.token, body: { name: "E2E home", ...center, radiusMeters: 200 } });
+  expect(gf.status === 201 || gf.status === 200, `create geofence ${gf.status} ${JSON.stringify(gf.json)}`);
+  const inside = await api("POST", `/api/vehicles/${vehicleA}/simulate-location`, { token: A.token, body: center });
+  expect(inside.status === 200, `simulate inside ${inside.status} ${JSON.stringify(inside.json)}`);
+  const out = await api("POST", `/api/vehicles/${vehicleA}/simulate-location`, { token: A.token, body: { lat: center.lat + 0.0045, lng: center.lng } });
+  const back = await api("POST", `/api/vehicles/${vehicleA}/simulate-location`, { token: A.token, body: center });
+  const kinds = await alertKinds(A.token);
+  expect(/EXIT/i.test(kinds), `no EXIT alert (feed: ${kinds || "empty"}; out=${JSON.stringify(out.json?.geofence)})`);
+  expect(/ENTER/i.test(kinds), `no ENTER alert (feed: ${kinds}; back=${JSON.stringify(back.json?.geofence)})`);
+  return `out=${JSON.stringify(out.json?.geofence)} back=${JSON.stringify(back.json?.geofence)}`;
+});
+
+// --- privacy and sharing ---------------------------------------------------
+
+await check("13a", "user B cannot read or toggle user A's vehicle", async () => {
+  expect(B?.token && vehicleA, "needs B + vehicle");
+  const read = await api("GET", `/api/vehicles/${vehicleA}`, { token: B.token });
+  const tog = await api("PATCH", `/api/vehicles/${vehicleA}/theft-alert`, { token: B.token, body: { enabled: false } });
+  const list = await api("GET", "/api/vehicles", { token: B.token });
+  const arr = list.json?.vehicles ?? list.json ?? [];
+  expect(read.status === 404, `read ${read.status}`);
+  expect(tog.status === 404 || tog.status === 403, `toggle ${tog.status}`);
+  expect(!arr.some((v) => v.id === vehicleA), "A's vehicle shows in B's list");
+});
+
+async function shareWith(role) {
+  const s = await signup(`E2E ${role}`);
+  created.push(s.r.json.user.id);
+  await api("POST", `/api/admin/users/${s.r.json.user.id}/approve`, { token: admin });
+  const token = (await login(s.phone)).json.token;
+  const sh = await api("POST", "/api/shares", { token: A.token, body: { vehicleId: vehicleA, phone: s.phone, role } });
+  expect(sh.status === 201 || sh.status === 200, `share ${sh.status} ${JSON.stringify(sh.json)}`);
+  const shareId = sh.json?.share?.id ?? sh.json?.id;
+  const acc = await api("POST", `/api/shares/${shareId}/respond`, { token, body: { accept: true } });
+  expect(acc.status === 200, `accept ${acc.status}`);
+  return { token };
+}
+
+await check("13b", "shared viewer can read but cannot make changes", async () => {
+  expect(admin && vehicleA, "needs admin + vehicle");
+  viewer = await shareWith("viewer");
+  const read = await api("GET", `/api/vehicles/${vehicleA}`, { token: viewer.token });
+  expect(read.status === 200, `viewer read ${read.status}`);
+  const writes = {
+    theftAlert: await api("PATCH", `/api/vehicles/${vehicleA}/theft-alert`, { token: viewer.token, body: { enabled: false } }),
+    refuel: await api("POST", "/api/refuelings", { token: viewer.token, body: { vehicleId: vehicleA, date: new Date().toISOString(), liters: 1, pricePerLiter: 1, totalCost: 1, odometer: 12400 } }),
+    patch: await api("PATCH", `/api/vehicles/${vehicleA}`, { token: viewer.token, body: { model: "Hacked" } }),
+    geofence: await api("POST", `/api/vehicles/${vehicleA}/geofences`, { token: viewer.token, body: { name: "x", lat: 1, lng: 1, radiusMeters: 100 } }),
+    simulateLocation: await api("POST", `/api/vehicles/${vehicleA}/simulate-location`, { token: viewer.token, body: { lat: 1, lng: 1 } }),
+    simulateIgnition: await api("POST", `/api/vehicles/${vehicleA}/simulate-ignition`, { token: viewer.token }),
+  };
+  const allowed = Object.entries(writes).filter(([, r]) => r.status < 300).map(([k, r]) => `${k}=${r.status}`);
+  expect(allowed.length === 0, `viewer was allowed: ${allowed.join(", ")}`);
+});
+
+await check("13c", "shared editor can make changes", async () => {
+  expect(admin && vehicleA, "needs admin + vehicle");
+  editor = await shareWith("editor");
+  const t = await api("PATCH", `/api/vehicles/${vehicleA}/theft-alert`, { token: editor.token, body: { enabled: true } });
+  const rf = await api("POST", "/api/refuelings", { token: editor.token, body: { vehicleId: vehicleA, date: new Date().toISOString(), liters: 2, pricePerLiter: 280, totalCost: 560, odometer: 12450 } });
+  expect(t.status === 200 && (rf.status === 201 || rf.status === 200), `theft ${t.status} refuel ${rf.status}`);
+});
+
 console.log(`\nCreated test users: ${created.join(", ")}`);
 console.log(`Vehicle: ${vehicleA ?? "-"}`);
 const failed = results.filter((r) => r.status === "FAIL").length;
