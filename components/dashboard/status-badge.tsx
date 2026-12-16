@@ -32,6 +32,10 @@ const TONES: Record<string, Tone> = {
   // MaintenanceStatus
   SCHEDULED: "indigo",
   CANCELLED: "slate",
+  // ApprovalStatus
+  PENDING: "amber",
+  APPROVED: "emerald",
+  REJECTED: "rose",
 };
 
 export function StatusBadge({

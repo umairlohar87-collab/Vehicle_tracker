@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { AdminUsers } from "@/app/(dashboard)/admin/admin-users";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { verifySession } from "@/lib/dal";
 
@@ -25,6 +26,7 @@ export default async function AdminPage() {
         title="User approvals"
         description="Approve or reject accounts registered from the mobile app."
       />
+      <AdminUsers />
     </div>
   );
 }
