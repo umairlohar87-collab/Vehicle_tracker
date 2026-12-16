@@ -2,7 +2,7 @@ import { z } from "zod";
 import { route } from "@/lib/api";
 import { haversineMeters } from "@/lib/geofence-eval";
 import { prisma } from "@/lib/prisma";
-import { findAccessibleVehicle } from "@/lib/vehicle-access";
+import { findAccessibleVehicle, findWritableVehicle } from "@/lib/vehicle-access";
 
 const createGeofenceSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -39,7 +39,7 @@ export const GET = route("geofence:read", async ({ ctx, params }) => {
 });
 
 export const POST = route("geofence:write", async ({ ctx, request, params }) => {
-  const vehicle = await findAccessibleVehicle(ctx, params.id);
+  const vehicle = await findWritableVehicle(ctx, params.id);
   if (!vehicle) {
     return Response.json({ error: "VEHICLE_NOT_FOUND" }, { status: 404 });
   }

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { route } from "@/lib/api";
+import type { SessionContext } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
+import { findWritableVehicle } from "@/lib/vehicle-access";
 
 const patchGeofenceSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -10,10 +12,17 @@ const patchGeofenceSchema = z.object({
   active: z.boolean().optional(),
 });
 
+/** The geofence, if it belongs to a vehicle the caller may change. */
+async function findEditableGeofence(ctx: SessionContext, id: string) {
+  const geofence = await prisma.geofence.findFirst({ where: { id, orgId: ctx.orgId } });
+  if (!geofence) return null;
+  if (geofence.vehicleId && !(await findWritableVehicle(ctx, geofence.vehicleId))) return null;
+  if (!geofence.vehicleId && ctx.role !== "ADMIN" && ctx.role !== "OWNER") return null;
+  return geofence;
+}
+
 export const PATCH = route("geofence:write", async ({ ctx, request, params }) => {
-  const existing = await prisma.geofence.findFirst({
-    where: { id: params.id, orgId: ctx.orgId },
-  });
+  const existing = await findEditableGeofence(ctx, params.id);
   if (!existing) {
     return Response.json({ error: "GEOFENCE_NOT_FOUND" }, { status: 404 });
   }
@@ -54,10 +63,7 @@ export const PATCH = route("geofence:write", async ({ ctx, request, params }) =>
 });
 
 export const DELETE = route("geofence:write", async ({ ctx, params }) => {
-  const existing = await prisma.geofence.findFirst({
-    where: { id: params.id, orgId: ctx.orgId },
-    select: { id: true },
-  });
+  const existing = await findEditableGeofence(ctx, params.id);
   if (!existing) {
     return Response.json({ error: "GEOFENCE_NOT_FOUND" }, { status: 404 });
   }
