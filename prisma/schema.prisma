@@ -19,6 +19,13 @@ enum Role {
   MANAGER
   VIEWER
   DRIVER
+  USER
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum DeviceStatus {
@@ -119,14 +126,18 @@ model Organization {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
-  passwordHash  String?
-  name          String?
-  image         String?
-  role          Role      @default(VIEWER)
-  emailVerified DateTime?
-  lastLoginAt   DateTime?
+  id             String         @id @default(cuid())
+  email          String?        @unique
+  phone          String?        @unique
+  passwordHash   String?
+  name           String?
+  image          String?
+  role           Role           @default(USER)
+  approvalStatus ApprovalStatus @default(PENDING)
+  approvedBy     String?
+  approvedAt     DateTime?
+  emailVerified  DateTime?
+  lastLoginAt    DateTime?
 
   twoFactorEnabled Boolean @default(false)
   twoFactorSecret  String?
@@ -134,6 +145,8 @@ model User {
   // Expo push token ("ExponentPushToken[...]") from the mobile app. Separate
   // from PushSubscription, which holds browser Web Push endpoints.
   pushToken String?
+  // Firebase Cloud Messaging token from the Flutter Android app.
+  fcmToken  String?
 
   orgId String
   org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
