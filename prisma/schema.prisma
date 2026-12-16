@@ -159,6 +159,11 @@ model User {
   driverProfile      Driver?
   acknowledgedAlerts Alert[]   @relation("AlertAcknowledgedBy")
   pushSubscriptions  PushSubscription[]
+  refuelings         Refueling[]
+  expenses           Expense[]
+  reminders          Reminder[]
+  sharedVehicles     VehicleShare[]
+  subscription       Subscription?
 
   @@index([orgId])
   @@map("users")
@@ -266,6 +271,10 @@ model Vehicle {
   geofences   Geofence[]
   alerts      Alert[]
   maintenance MaintenanceRecord[]
+  refuelings  Refueling[]
+  expenses    Expense[]
+  reminders   Reminder[]
+  shares      VehicleShare[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -413,9 +422,10 @@ model Geofence {
 
   polygon Json?
 
-  color     String  @default("#2E5BFF")
-  active    Boolean @default(true)
-  createdBy String?
+  color      String   @default("#2E5BFF")
+  active     Boolean  @default(true)
+  lastInside Boolean?
+  createdBy  String?
 
   alerts Alert[]
 
@@ -521,4 +531,96 @@ model MaintenanceRecord {
   @@index([orgId, dueAt])
   @@index([vehicleId])
   @@map("maintenance_records")
+}
+
+// --- Flutter App Domain Tables ----------------------------------------------
+
+model Refueling {
+  id            String   @id @default(cuid())
+  vehicleId     String
+  vehicle       Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          DateTime
+  liters        Float
+  pricePerLiter Float
+  totalCost     Float
+  odometer      Float
+  station       String   @default("")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([vehicleId, date(sort: Desc)])
+  @@index([userId])
+  @@map("refuelings")
+}
+
+model Expense {
+  id          String   @id @default(cuid())
+  vehicleId   String
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime
+  category    String
+  amount      Float
+  note        String   @default("")
+  receiptPath String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([vehicleId, date(sort: Desc)])
+  @@index([userId])
+  @@map("expenses")
+}
+
+model Reminder {
+  id          String    @id @default(cuid())
+  vehicleId   String
+  vehicle     Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  type        String
+  dueDate     DateTime?
+  dueOdometer Float?
+  isDone      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([vehicleId])
+  @@index([userId])
+  @@map("reminders")
+}
+
+model VehicleShare {
+  id              String   @id @default(cuid())
+  vehicleId       String
+  vehicle         Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  ownerId         String
+  owner           User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  sharedWithPhone String
+  role            String   @default("viewer")
+  status          String   @default("pending")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([vehicleId])
+  @@index([ownerId])
+  @@index([sharedWithPhone])
+  @@map("vehicle_shares")
+}
+
+model Subscription {
+  id        String    @id @default(cuid())
+  userId    String    @unique
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan      String    @default("free")
+  status    String    @default("active")
+  startedAt DateTime  @default(now())
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("subscriptions")
 }
