@@ -4,10 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Navigation } from "lucide-react";
 
-import { READY_NAV_ITEMS } from "@/components/dashboard/nav-items";
+import { READY_NAV_ITEMS, canSeeNavItem } from "@/components/dashboard/nav-items";
 import { IconBadge } from "@/components/ui/icon-badge";
 import { cn } from "@/lib/utils";
-import { hasPermission } from "@/lib/rbac";
 import type { Role } from "@/lib/generated/prisma/enums";
 
 export function SidebarNav({
@@ -21,9 +20,7 @@ export function SidebarNav({
 }) {
   const pathname = usePathname();
   // The sidebar only hides links. lib/dal.ts still enforces access per route.
-  const items = READY_NAV_ITEMS.filter((item) =>
-    hasPermission(role, item.permission),
-  );
+  const items = READY_NAV_ITEMS.filter((item) => canSeeNavItem(item, role));
 
   return (
     <div className="flex h-full flex-col gap-5 p-3">

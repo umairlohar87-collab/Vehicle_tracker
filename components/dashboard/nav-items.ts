@@ -8,11 +8,13 @@ import {
   MapPinned,
   Route,
   Settings,
+  ShieldCheck,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
 
-import type { Permission } from "@/lib/rbac";
+import { hasPermission, type Permission } from "@/lib/rbac";
+import type { Role } from "@/lib/generated/prisma/enums";
 import type { Tone } from "@/lib/tone";
 
 /**
@@ -62,6 +64,12 @@ export const MODULES = {
     icon: Settings,
     tone: "slate",
   },
+  admin: {
+    href: "/admin",
+    label: "User approvals",
+    icon: ShieldCheck,
+    tone: "brand",
+  },
 } as const satisfies Record<
   string,
   { href: string; label: string; icon: LucideIcon; tone: Tone }
@@ -82,6 +90,12 @@ export type NavItem = {
    * be added here before its route exists without 404ing the sidebar.
    */
   ready?: boolean;
+  /**
+   * Narrows the item to exact roles, on top of `permission`. Used where the
+   * backing API checks a role rather than a rank (the /admin approval queue is
+   * ADMIN only, so an OWNER must not be shown a link that 403s).
+   */
+  roles?: readonly Role[];
 };
 
 export const NAV_ITEMS: NavItem[] = [
@@ -95,7 +109,13 @@ export const NAV_ITEMS: NavItem[] = [
   { ...MODULES.maintenance, permission: "vehicle:write", ready: true },
   { ...MODULES.reports, permission: "report:read", ready: true },
   { ...MODULES.settings, permission: "user:manage", ready: true },
+  { ...MODULES.admin, permission: "user:manage", roles: ["ADMIN"], ready: true },
 ];
+
+/** Whether `role` may see `item` in the navigation. */
+export function canSeeNavItem(item: NavItem, role: Role): boolean {
+  return hasPermission(role, item.permission) && (!item.roles || item.roles.includes(role));
+}
 
 /** The links the sidebar may show: built routes only. */
 export const READY_NAV_ITEMS: NavItem[] = NAV_ITEMS.filter((item) => item.ready);
