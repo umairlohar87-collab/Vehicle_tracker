@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: 'Vehicle Tracker',
   webDir: 'out', // Still required, but ignored when server.url is set
   server: {
-    url: 'https://vehicle-tracker-sfo1.vercel.app',
+    url: 'https://vehicle-tracker-8f9z.vercel.app',
     cleartext: false, // Set to true only if using http://
   },
 };
